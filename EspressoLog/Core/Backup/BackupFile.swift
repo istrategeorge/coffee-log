@@ -75,6 +75,9 @@ struct BackupFile: Codable, Sendable {
         var flavorNotes: [String]
         var actionableNextTweak: String?
         var restDaysAtBrew: Int
+        // Added in v1.8. Optional so backups from earlier versions still decode.
+        var autoShotKey: String?
+        var autoYieldMissing: Bool?
     }
 }
 

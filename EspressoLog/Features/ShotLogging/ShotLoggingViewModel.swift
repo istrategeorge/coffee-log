@@ -156,6 +156,10 @@ final class ShotLoggingViewModel {
     private(set) var keyPressCount = 0
     @ObservationIgnored private var bufferOriginal: Double?
 
+    /// The saved shot being corrected, or `nil` when logging a new brew.
+    let editingShot: ShotLog?
+    var isEditing: Bool { editingShot != nil }
+
     init(
         bean: CoffeeBean,
         equipment: EquipmentProfile?,
@@ -166,6 +170,7 @@ final class ShotLoggingViewModel {
         self.bean = bean
         self.equipment = equipment
         self.fallbackTemplate = fallbackTemplate
+        self.editingShot = nil
         self.restDays = bean.restDays(on: now)
 
         let history = bean.shotsNewestFirst
@@ -176,10 +181,50 @@ final class ShotLoggingViewModel {
         applyTemplate(for: resolvedMethod)
     }
 
+    /// Edits an existing brew (e.g. an auto-logged shot). The draft starts as the saved values and
+    /// the "changed" dots compare against them, so they show exactly what was corrected.
+    init(editing shot: ShotLog, bean: CoffeeBean) {
+        self.bean = bean
+        self.equipment = shot.equipment
+        self.fallbackTemplate = nil
+        self.editingShot = shot
+        self.restDays = shot.restDaysAtBrew
+        self.brewMethod = shot.brewMethod
+        self.flavorSuggestions = Self.makeFlavorSuggestions(from: bean.shotsNewestFirst)
+        load(from: shot)
+    }
+
+    private func load(from shot: ShotLog) {
+        let snap = shot.snapshot
+        template = snap
+        previousTweak = nil
+        dose = snap.dose
+        self.yield = snap.yield
+        totalTime = snap.totalTime
+        let tenths = max(0, Int((snap.grindSetting * 10).rounded()))
+        grindTenths = tenths
+        grindRange = 0...max(Self.grindScale.upperBound, tenths)
+        grinderZeroOffset = snap.grinderZeroOffset
+        grinderRPM = snap.grinderRPM
+        feedMethod = snap.feedMethod
+        baselineFeed = snap.feedMethod
+        brewTemperature = snap.brewTemperature
+        preBrewPulse = snap.preBrewPulse
+        preBrewPause = snap.preBrewPause
+        dripper = snap.dripper ?? equipment?.defaultDripper ?? "Hario V60 01"
+        bloomWater = snap.bloomWater
+        pourCount = max(1, snap.pourCount)
+        agitation = snap.agitation
+        flowQuality = snap.flowQuality
+        tasteBalance = shot.tasteBalance
+        flavorNotes = shot.flavorNotes
+        nextTweak = shot.actionableNextTweak ?? ""
+    }
+
     /// Switches between Espresso and Pour Over, loading the latest recipe for that method.
     func setBrewMethod(_ newMethod: BrewMethod) {
         commitBuffer()
-        guard newMethod != brewMethod else { return }
+        guard newMethod != brewMethod, !isEditing else { return }   // an edit keeps its method
         brewMethod = newMethod
         applyTemplate(for: newMethod)
     }
@@ -484,6 +529,35 @@ final class ShotLoggingViewModel {
 
         let tweak = nextTweak.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDripper = dripper.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let shot = editingShot {
+            shot.dose = dose
+            shot.yield = self.yield
+            shot.totalTime = totalTime
+            shot.grindSetting = grindSetting
+            shot.grinderZeroOffset = grinderZeroOffset
+            shot.grinderRPM = grinderRPM
+            shot.feedMethod = feedMethod
+            shot.brewTemperature = brewTemperature
+            shot.preBrewPulse = preBrewPulse
+            shot.preBrewPause = preBrewPause
+            shot.dripper = brewMethod == .pourOver ? (trimmedDripper.isEmpty ? "Hario V60 01" : trimmedDripper) : nil
+            shot.bloomWater = bloomWater
+            shot.pourCount = max(1, pourCount)
+            shot.agitation = agitation
+            shot.flowQuality = flowQuality
+            shot.tasteBalance = tasteBalance
+            shot.flavorNotes = flavorNotes
+            shot.actionableNextTweak = tweak.isEmpty ? nil : tweak
+            shot.autoYieldMissing = false          // reviewed: the yield is now the user's
+            do {
+                try context.save()
+            } catch {
+                Self.logger.error("Failed to update shot: \(error.localizedDescription, privacy: .public)")
+            }
+            return shot
+        }
+
         let shot = ShotLog(
             timestamp: now,
             brewMethod: brewMethod,

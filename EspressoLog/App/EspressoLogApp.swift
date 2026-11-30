@@ -12,6 +12,9 @@ struct EspressoLogApp: App {
             fatalError("Unable to create SwiftData container: \(error)")
         }
         ModelContainerFactory.seedDefaultsIfNeeded(in: container.mainContext)
+        // Started here (not in a view) so Bluetooth state restoration also works when iOS relaunches
+        // the app in the background to deliver a shot from the Strumento display.
+        ShotSyncService.shared.start(container: container)
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -25,6 +28,8 @@ struct EspressoLogApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 AutoBackup.runIfEnabled(context: container.mainContext)
+            } else if phase == .active {
+                ShotSyncService.shared.refresh()
             }
         }
     }

@@ -1,0 +1,125 @@
+import Foundation
+import SwiftData
+
+/// One finished shot as reported by the Strumento display (Core2) over Bluetooth.
+///
+/// Wire format (the device's `shots` characteristic):
+/// `{"v":1,"pending":N,"shots":[{"id":7,"t":1764500000,"s":28.4,"y":36.2,"c":93.0}, …]}`
+/// - `id`: device shot number, increasing, never reused
+/// - `t`: shot start, UTC seconds; `0` when the device clock wasn't set
+/// - `s`: shot time (s) from the machine; `y`: yield (g) from the scale, `-1` = no reading
+/// - `c`: coffee boiler target (°C) at the time
+struct IncomingShot: Codable, Sendable, Equatable {
+    var id: UInt32
+    var t: UInt32
+    var s: Double
+    var y: Double
+    var c: Double?
+
+    var hasYield: Bool { y > 0 }
+
+    /// Stable across re-reads and app reinstalls of the same queue.
+    var key: String { "\(id)@\(t)" }
+
+    func startDate(fallback: Date) -> Date {
+        t > 0 ? Date(timeIntervalSince1970: TimeInterval(t)) : fallback
+    }
+}
+
+struct ShotQueuePayload: Codable, Sendable {
+    var v: Int
+    var pending: Int
+    var shots: [IncomingShot]
+}
+
+/// Turns device shots into `ShotLog`s: time and yield from the device, everything else copied from
+/// the previous espresso (same template the logging sheet would pre-fill). Tasting fields are left
+/// for the "taste after the cup" flow.
+@MainActor
+enum AutoShotImporter {
+    enum Outcome: Equatable {
+        /// Saved (or already present); safe to acknowledge up to `ackUpTo` on the device.
+        case imported(count: Int, ackUpTo: UInt32?)
+        /// No active coffee bag to attach shots to: keep them queued on the device.
+        case noActiveBean
+    }
+
+    static func importShots(
+        _ shots: [IncomingShot],
+        into context: ModelContext,
+        now: Date = .now
+    ) throws -> Outcome {
+        guard !shots.isEmpty else { return .imported(count: 0, ackUpTo: nil) }
+        guard let bean = activeBean(in: context) else { return .noActiveBean }
+        let equipment = activeEquipment(in: context)
+
+        var created = 0
+        for incoming in shots.sorted(by: { $0.id < $1.id }) {
+            let key = incoming.key
+            var existing = FetchDescriptor<ShotLog>(predicate: #Predicate { $0.autoShotKey == key })
+            existing.fetchLimit = 1
+            if try context.fetchCount(existing) > 0 { continue }       // already imported
+
+            let timestamp = incoming.startDate(fallback: now)
+            let template = templateShot(for: bean, in: context)?.snapshot
+            let shot = ShotLog(
+                timestamp: timestamp,
+                brewMethod: .espresso,
+                dose: template?.dose ?? 18.0,
+                yield: incoming.hasYield ? (incoming.y * 10).rounded() / 10 : (template?.yield ?? 36.0),
+                totalTime: (incoming.s * 10).rounded() / 10,
+                grindSetting: template?.grindSetting ?? 1.0,
+                grinderZeroOffset: template?.grinderZeroOffset ?? equipment?.grinderZeroOffset ?? 0,
+                grinderRPM: template?.grinderRPM,
+                feedMethod: template?.feedMethod ?? .slowFeed,
+                brewTemperature: template?.brewTemperature ?? 93.0,
+                preBrewPulse: template?.preBrewPulse ?? 0,
+                preBrewPause: template?.preBrewPause ?? 0,
+                flowQuality: template?.flowQuality ?? .smoothCone,
+                tasteBalance: template?.tasteBalance ?? .balancedSweet,
+                restDaysAtBrew: bean.restDays(on: timestamp)
+            )
+            shot.autoShotKey = key
+            shot.autoYieldMissing = !incoming.hasYield
+            context.insert(shot)
+            shot.bean = bean
+            shot.equipment = equipment
+            created += 1
+        }
+        try context.save()
+        return .imported(count: created, ackUpTo: shots.map(\.id).max())
+    }
+
+    // MARK: Lookups
+
+    static func activeBean(in context: ModelContext) -> CoffeeBean? {
+        var descriptor = FetchDescriptor<CoffeeBean>(predicate: #Predicate { $0.isActive })
+        descriptor.fetchLimit = 1
+        return try? context.fetch(descriptor).first
+    }
+
+    static func activeEquipment(in context: ModelContext) -> EquipmentProfile? {
+        var descriptor = FetchDescriptor<EquipmentProfile>(predicate: #Predicate { $0.isActive })
+        descriptor.fetchLimit = 1
+        return try? context.fetch(descriptor).first
+    }
+
+    /// This bag's last espresso → the same coffee's previous bag → any espresso.
+    static func templateShot(for bean: CoffeeBean, in context: ModelContext) -> ShotLog? {
+        if let latest = bean.latestShot(for: .espresso) { return latest }
+        let beans = (try? context.fetch(FetchDescriptor<CoffeeBean>())) ?? []
+        if let previousBag = beans
+            .filter({ $0.isSameCoffee(as: bean) })
+            .compactMap({ $0.latestShot(for: .espresso) })
+            .max(by: { $0.timestamp < $1.timestamp }) {
+            return previousBag
+        }
+        let espresso = BrewMethod.espresso.rawValue
+        var any = FetchDescriptor<ShotLog>(
+            predicate: #Predicate { $0.brewMethodRaw == espresso },
+            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
+        )
+        any.fetchLimit = 1
+        return try? context.fetch(any).first
+    }
+}

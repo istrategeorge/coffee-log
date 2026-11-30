@@ -42,6 +42,13 @@ final class ShotLog {
     /// Snapshot of the bean's rest day at brew time (the "R16" column in the notebook).
     /// Stored because freezer cycles make historic rest impossible to recompute reliably.
     var restDaysAtBrew: Int = 0
+    /// Set when the shot was logged automatically from the Strumento shot timer
+    /// (`"<device shot id>@<unix start time>"`); doubles as the de-duplication key.
+    /// `nil` for shots logged by hand.
+    var autoShotKey: String?
+    /// Auto-logged without a usable scale reading: `yield` was copied from the previous shot.
+    /// Cleared once the shot is edited.
+    var autoYieldMissing: Bool = false
 
     var bean: CoffeeBean?
     var equipment: EquipmentProfile?
@@ -120,6 +127,9 @@ extension ShotLog {
         get { TasteBalance(rawValue: tasteBalanceRaw) ?? .balancedSweet }
         set { tasteBalanceRaw = newValue.rawValue }
     }
+
+    /// Logged automatically from the Strumento shot timer (shown with an "Auto" tag).
+    var isAutoLogged: Bool { autoShotKey != nil }
 
     /// Brew ratio, `yield / dose` (e.g. 2.4 → "1:2.40" or 16.7 → "1:16.7").
     var ratio: Double {

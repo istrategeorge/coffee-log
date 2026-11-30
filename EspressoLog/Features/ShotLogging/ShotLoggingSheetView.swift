@@ -28,11 +28,18 @@ struct ShotLoggingSheetView: View {
         ))
     }
 
+    /// Correct a saved brew — every field, not just the tasting ones (e.g. an auto-logged shot).
+    init(editing shot: ShotLog, bean: CoffeeBean) {
+        _model = State(initialValue: ShotLoggingViewModel(editing: shot, bean: bean))
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    brewMethodSwitcher
+                    if !model.isEditing {
+                        brewMethodSwitcher
+                    }
                     previousTweakBanner
                     measurementsSection
                     if model.brewMethod == .pourOver {
@@ -87,7 +94,9 @@ struct ShotLoggingSheetView: View {
                     .font(.headline)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
-                Text("Rest Day \(model.restDays)\(model.bean.isFrozen ? " · frozen" : "") · \(model.brewMethod.label)")
+                Text(model.isEditing
+                     ? "Editing · Rest Day \(model.restDays) · \(model.brewMethod.label)"
+                     : "Rest Day \(model.restDays)\(model.bean.isFrozen ? " · frozen" : "") · \(model.brewMethod.label)")
                     .font(.caption)
                     .foregroundStyle(Palette.inkSecondary)
             }

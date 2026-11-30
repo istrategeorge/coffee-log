@@ -103,7 +103,9 @@ enum BackupService {
                 tasteBalance: shot.tasteBalanceRaw,
                 flavorNotes: shot.flavorNotes,
                 actionableNextTweak: shot.actionableNextTweak,
-                restDaysAtBrew: shot.restDaysAtBrew
+                restDaysAtBrew: shot.restDaysAtBrew,
+                autoShotKey: shot.autoShotKey,
+                autoYieldMissing: shot.autoYieldMissing ? true : nil
             )
         }
 
@@ -240,6 +242,8 @@ enum BackupService {
             shot.agitationRaw = record.agitation
             shot.flowQualityRaw = record.flowQuality
             shot.tasteBalanceRaw = record.tasteBalance
+            shot.autoShotKey = record.autoShotKey
+            shot.autoYieldMissing = record.autoYieldMissing ?? false
             context.insert(shot)
             shot.bean = record.beanID.flatMap { beanByID[$0] }
             shot.equipment = record.equipmentID.flatMap { equipmentByID[$0] }
