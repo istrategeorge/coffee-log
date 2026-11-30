@@ -12,6 +12,7 @@ struct ShotHistoryListView: View {
     @State private var methodFilter: BrewMethod?
     @State private var searchText: String = ""
     @State private var tastingShot: ShotLog?
+    @State private var editingShot: ShotLog?
 
     init(bean: CoffeeBean? = nil) {
         _beanFilter = State(initialValue: bean)
@@ -62,6 +63,10 @@ struct ShotHistoryListView: View {
         let shots = visibleShots
 
         List {
+            if let status = autoLogStatus {
+                status
+                    .paperRow(top: 4, bottom: 0)
+            }
             methodChips
                 .paperRow(top: 4, bottom: 4)
             if let beanFilter, searchText.isEmpty {
@@ -91,6 +96,12 @@ struct ShotHistoryListView: View {
                         tastingShot = shot
                     }
                     .tint(Palette.accent)
+                    if shot.bean != nil {
+                        Button("Edit", systemImage: "slider.horizontal.3") {
+                            editingShot = shot
+                        }
+                        .tint(Palette.inkSecondary)
+                    }
                 }
                 .swipeActions(edge: .trailing) {
                     Button("Delete", systemImage: "trash", role: .destructive) {
@@ -105,6 +116,11 @@ struct ShotHistoryListView: View {
         .searchable(text: $searchText, prompt: "Search coffee, roaster, method, notes, gear…")
         .sheet(item: $tastingShot) { shot in
             ShotTastingSheet(shot: shot)
+        }
+        .sheet(item: $editingShot) { shot in
+            if let bean = shot.bean {
+                ShotLoggingSheetView(editing: shot, bean: bean)
+            }
         }
         .navigationTitle(beanFilter?.name ?? "All Brews")
         .navigationBarTitleDisplayMode(.inline)
@@ -137,6 +153,31 @@ struct ShotHistoryListView: View {
                 }
             }
         }
+    }
+
+    /// Strumento auto-logging: connection, last import, or why shots are waiting.
+    private var autoLogStatus: AnyView? {
+        let sync = ShotSyncService.shared
+        let text: String
+        var tint = Palette.inkSecondary
+        if sync.needsActiveBean {
+            text = "Auto-logged shots are waiting — set an active coffee bag to import them"
+            tint = Palette.accent
+        } else if sync.link == .connected {
+            if let at = sync.lastImportAt {
+                text = "Strumento connected · last auto shot \(at.formatted(date: .omitted, time: .shortened))"
+            } else {
+                text = "Strumento connected · shots log automatically"
+            }
+        } else {
+            return nil
+        }
+        return AnyView(
+            Label(text, systemImage: "dot.radiowaves.left.and.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        )
     }
 
     private var methodChips: some View {

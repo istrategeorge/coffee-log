@@ -70,6 +70,9 @@ struct ShotRowView: View {
                     if shot.brewMethod == .pourOver {
                         BrewMethodBadge(method: .pourOver, dripper: shot.dripper)
                     }
+                    if shot.isAutoLogged {
+                        AutoLogBadge(yieldMissing: shot.autoYieldMissing)
+                    }
                 }
                 if showsBeanName, let bean = shot.bean {
                     Text(bean.name)

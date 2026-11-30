@@ -303,6 +303,25 @@ struct FlowBadge: View {
 }
 
 /// Compact pill identifying Espresso (`ESP`) vs Pour Over (`PO` / dripper).
+/// Marks a shot logged automatically from the Strumento shot timer + scale.
+struct AutoLogBadge: View {
+    var yieldMissing = false
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.system(size: 9, weight: .bold))
+            Text(yieldMissing ? "Auto · no weight" : "Auto")
+                .font(.caption2.weight(.bold))
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .foregroundStyle(Palette.inkSecondary)
+        .background(Palette.inkSecondary.opacity(0.15), in: Capsule())
+        .accessibilityLabel(yieldMissing ? "Logged automatically, no weight from the scale" : "Logged automatically")
+    }
+}
+
 struct BrewMethodBadge: View {
     let method: BrewMethod
     var dripper: String?
