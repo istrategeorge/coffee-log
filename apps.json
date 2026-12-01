@@ -12,9 +12,9 @@
       "bundleIdentifier": "com.example.EspressoLog",
       "developerName": "George Istrate",
       "subtitle": "Specialty Espresso & Pour Over Dial-In",
-      "version": "1.8",
-      "versionDate": "2026-11-30",
-      "versionDescription": "v1.8: Shots log themselves. With the Strumento display by your Linea Micra and a Bookoo Themis scale, every espresso is added to your Notebook automatically with its shot time and yield, tagged Auto, and the rest of the recipe copied from your previous shot. Shots reach the phone over Bluetooth right after the paddle goes down, even with Dial-In in the background. Swipe right on any brew and tap Edit to correct any field.",
+      "version": "1.9",
+      "versionDate": "2026-12-01",
+      "versionDescription": "v1.9: Edit any logged brew. Tap Edit on the \"How was the cup?\" sheet, Edit Recipe on the Up Next card, or long-press any brew to correct grind, dose, yield, time and every other field after the shot. The Auto tag on Strumento shots now also shows on the dashboard and the Up Next card.",
       "downloadURL": "https://github.com/istrategeorge/coffee-log/releases/latest/download/EspressoLog.ipa",
       "localizedDescription": "Minimalist, fast, tactile espresso and pour over logging app designed specifically for specialty coffee dial-in, flat-burr grinders (e.g., Timemore Sculptor 078s), and dual-boiler/profiling setups (e.g., La Marzocco Linea Micra).\n\nFeatures:\n• Select Espresso or Pour Over per dose (both deduct from your active bag's remaining weight)\n• Dedicated Pour Over tracking: Dripper, Water Weight, Drawdown Time, Bloom Water/Wait, Pour Pulses, Agitation, and Bed Diagnostics\n• Automatic pre-fill of all parameters from previous brew of that method\n• Positive-only grind setting (0.0 to 16.0) with integer 0-point offset field\n• Live rest day calculation (pauses calculation when frozen)\n• Full Flow/Bed Quality × Sensory Balance extraction insights engine",
       "iconURL": "https://raw.githubusercontent.com/istrategeorge/coffee-log/main/icon.png",
@@ -28,10 +28,10 @@
       },
       "versions": [
         {
-          "version": "1.8",
-          "buildVersion": "9",
-          "date": "2026-11-30",
-          "localizedDescription": "v1.8: Shots log themselves. With the Strumento display by your Linea Micra and a Bookoo Themis scale, every espresso is added to your Notebook automatically with its shot time and yield, tagged Auto, and the rest of the recipe copied from your previous shot. Shots reach the phone over Bluetooth right after the paddle goes down, even with Dial-In in the background. Swipe right on any brew and tap Edit to correct any field.",
+          "version": "1.9",
+          "buildVersion": "10",
+          "date": "2026-12-01",
+          "localizedDescription": "v1.9: Edit any logged brew. Tap Edit on the \"How was the cup?\" sheet, Edit Recipe on the Up Next card, or long-press any brew to correct grind, dose, yield, time and every other field after the shot. The Auto tag on Strumento shots now also shows on the dashboard and the Up Next card.",
           "downloadURL": "https://github.com/istrategeorge/coffee-log/releases/latest/download/EspressoLog.ipa",
           "size": 1275487,
           "minOSVersion": "18.0"
