@@ -23,6 +23,7 @@ struct ActiveBeanDashboardView: View {
         case equipment(EquipmentProfile?)
         case backup
         case tasting(ShotLog)
+        case editShot(ShotLog)
         case rateBean(CoffeeBean)
 
         var id: String {
@@ -35,6 +36,7 @@ struct ActiveBeanDashboardView: View {
             case .equipment: "equipment"
             case .backup: "backup"
             case .tasting: "tasting"
+            case .editShot: "editShot"
             case .rateBean: "rateBean"
             }
         }
@@ -129,6 +131,10 @@ struct ActiveBeanDashboardView: View {
                     BackupView()
                 case .tasting(let shot):
                     ShotTastingSheet(shot: shot)
+                case .editShot(let shot):
+                    if let bean = shot.bean {
+                        ShotLoggingSheetView(editing: shot, bean: bean)
+                    }
                 case .rateBean(let bean):
                     BeanRatingSheet(bean: bean)
                 }
@@ -267,7 +273,8 @@ struct ActiveBeanDashboardView: View {
                     LastRecipeCard(
                         shot: lastShot,
                         isCarryOver: beanShots.isEmpty,
-                        onTaste: { activeSheet = .tasting(lastShot) }
+                        onTaste: { activeSheet = .tasting(lastShot) },
+                        onEditRecipe: { activeSheet = .editShot(lastShot) }
                     )
                 }
 
@@ -335,6 +342,14 @@ struct ActiveBeanDashboardView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint("Update flow, balance and notes")
+                        .contextMenu {
+                            Button("Flow & Balance", systemImage: "cup.and.saucer") {
+                                activeSheet = .tasting(shot)
+                            }
+                            Button("Edit Recipe", systemImage: "slider.horizontal.3") {
+                                activeSheet = .editShot(shot)
+                            }
+                        }
                     }
                 }
                 .paperCard()
@@ -732,6 +747,7 @@ private struct LastRecipeCard: View {
     let shot: ShotLog
     var isCarryOver: Bool = false
     var onTaste: () -> Void = {}
+    var onEditRecipe: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -744,6 +760,9 @@ private struct LastRecipeCard: View {
                         .font(.footnote)
                         .foregroundStyle(Palette.inkSecondary)
                     BrewMethodBadge(method: shot.brewMethod, dripper: shot.dripper)
+                    if shot.isAutoLogged {
+                        AutoLogBadge(yieldMissing: shot.autoYieldMissing)
+                    }
                     Spacer(minLength: 4)
                     BalanceChip(balance: shot.tasteBalance)
                 }
@@ -772,20 +791,29 @@ private struct LastRecipeCard: View {
                 }
 
                 if !isCarryOver {
-                    Button(action: onTaste) {
-                        Label("Finished the cup? Update flow & balance", systemImage: "cup.and.saucer")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .padding(.horizontal, 12)
-                            .frame(maxWidth: .infinity, minHeight: 40)
+                    HStack(spacing: 8) {
+                        cardButton("Flow & Balance", systemImage: "cup.and.saucer", action: onTaste)
+                            .accessibilityHint("Finished the cup? Update flow, balance and notes")
+                        cardButton("Edit Recipe", systemImage: "slider.horizontal.3", action: onEditRecipe)
+                            .accessibilityHint("Correct grind, dose, yield, time and the rest")
                     }
-                    .buttonStyle(PaperButtonStyle(kind: .inset))
                 }
             }
             .padding(16)
             .paperCard()
         }
+    }
+
+    private func cardButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 40)
+        }
+        .buttonStyle(PaperButtonStyle(kind: .inset))
     }
 
     @ViewBuilder
@@ -863,6 +891,10 @@ private struct NotebookPreviewRow: View {
                     Text(ShotFormatter.headline(dose: shot.dose, yield: shot.yield, time: shot.totalTime, method: shot.brewMethod))
                         .font(.mono(.subheadline, weight: .medium))
                         .foregroundStyle(Palette.ink)
+                    if shot.isAutoLogged {
+                        AutoLogBadge(yieldMissing: shot.autoYieldMissing)
+                            .fixedSize()
+                    }
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)

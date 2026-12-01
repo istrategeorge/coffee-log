@@ -90,6 +90,20 @@ struct ShotHistoryListView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Update flow, balance and notes")
+                .contextMenu {
+                    Button("Flow & Balance", systemImage: "cup.and.saucer") {
+                        tastingShot = shot
+                    }
+                    if shot.bean != nil {
+                        Button("Edit Recipe", systemImage: "slider.horizontal.3") {
+                            editingShot = shot
+                        }
+                    }
+                    Divider()
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        delete(shot)
+                    }
+                }
                 .paperRow()
                 .swipeActions(edge: .leading) {
                     Button("Taste", systemImage: "cup.and.saucer") {

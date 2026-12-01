@@ -2,7 +2,8 @@ import SwiftUI
 import SwiftData
 
 /// "How was the cup?" Opened from a saved brew to update flow, balance, notes and the next tweak
-/// once the cup is finished. The recipe itself is shown read-only for context.
+/// once the cup is finished. The recipe is shown for context; "Edit Recipe" opens the full editor
+/// for grind, dose, yield, time and the rest.
 struct ShotTastingSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -10,6 +11,21 @@ struct ShotTastingSheet: View {
     @State private var model: ShotTastingViewModel
     @State private var newTag = ""
     @State private var didSave = false
+    @State private var isEditingRecipe = false
+    /// The brew as it was when the full editor opened, to tell whether it saved anything.
+    @State private var beforeRecipeEdit: SavedState?
+
+    private struct SavedState: Equatable {
+        var snapshot: ShotSnapshot
+        var flavorNotes: [String]
+        var tweak: String?
+
+        init(_ shot: ShotLog) {
+            snapshot = shot.snapshot
+            flavorNotes = shot.flavorNotes
+            tweak = shot.actionableNextTweak
+        }
+    }
 
     init(shot: ShotLog) {
         _model = State(initialValue: ShotTastingViewModel(shot: shot))
@@ -36,6 +52,11 @@ struct ShotTastingSheet: View {
             .toolbarBackground(Palette.paper, for: .navigationBar)
             .toolbar { toolbarContent }
             .sensoryFeedback(.success, trigger: didSave)
+            .sheet(isPresented: $isEditingRecipe, onDismiss: recipeEditorClosed) {
+                if let bean = model.shot.bean {
+                    ShotLoggingSheetView(editing: model.shot, bean: bean)
+                }
+            }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -75,13 +96,16 @@ struct ShotTastingSheet: View {
 
     private var recipeSummary: some View {
         let shot = model.shot
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+        return HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text("Day \(shot.restDaysAtBrew) · \(shot.timestamp, format: .dateTime.day().month(.abbreviated).hour().minute())")
                         .font(.footnote)
                         .foregroundStyle(Palette.inkSecondary)
                     BrewMethodBadge(method: shot.brewMethod, dripper: shot.dripper)
+                    if shot.isAutoLogged {
+                        AutoLogBadge(yieldMissing: shot.autoYieldMissing)
+                    }
                 }
                 Text(ShotFormatter.headline(dose: shot.dose, yield: shot.yield, time: shot.totalTime, method: shot.brewMethod))
                     .font(.mono(.body, weight: .semibold))
@@ -93,10 +117,22 @@ struct ShotTastingSheet: View {
                     .minimumScaleFactor(0.7)
             }
             Spacer(minLength: 0)
+            if shot.bean != nil {
+                Button {
+                    beforeRecipeEdit = SavedState(shot)
+                    isEditingRecipe = true
+                } label: {
+                    Label("Edit", systemImage: "slider.horizontal.3")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                }
+                .buttonStyle(PaperButtonStyle(kind: .inset, cornerRadius: 18))
+                .accessibilityLabel("Edit recipe: grind, dose, yield, time and more")
+            }
         }
         .padding(16)
         .paperCard()
-        .accessibilityElement(children: .combine)
     }
 
     private var flowSection: some View {
@@ -190,6 +226,16 @@ struct ShotTastingSheet: View {
     }
 
     // MARK: Actions
+
+    /// The full editor also covers flow, balance, notes and tweak, so after it saves, start this
+    /// sheet over from the saved brew instead of keeping a now-stale draft.
+    private func recipeEditorClosed() {
+        let shot = model.shot
+        if SavedState(shot) != beforeRecipeEdit {
+            model = ShotTastingViewModel(shot: shot)
+        }
+        beforeRecipeEdit = nil
+    }
 
     private func save() {
         // Pick up a note still sitting in the field.
