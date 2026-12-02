@@ -78,6 +78,10 @@ struct BackupFile: Codable, Sendable {
         // Added in v1.8. Optional so backups from earlier versions still decode.
         var autoShotKey: String?
         var autoYieldMissing: Bool?
+        // Added in v1.10.
+        var autoDoseMeasured: Bool?
+        var targetYield: Double?
+        var curveData: Data?
     }
 }
 

@@ -16,13 +16,28 @@ final class ShotTastingViewModel {
     var tasteBalance: TasteBalance?
     var flavorNotes: [String]
     var nextTweak: String
+    /// Next espresso's target yield (g), sent to the Strumento on save — but only once changed
+    /// here, so saving a tasting never moves a target set earlier.
+    var nextTarget: Double
+    private let initialTarget: Double
+    private let sync: ShotSyncService?
 
-    init(shot: ShotLog) {
+    var nextTargetEdited: Bool { nextTarget != initialTarget }
+
+    static let targetRange: ClosedRange<Double> = 10...100
+
+    /// - Parameter sync: where the target goes; `nil` in tests that don't need it.
+    init(shot: ShotLog, sync: ShotSyncService? = .shared) {
         self.shot = shot
+        self.sync = sync
         self.flowQuality = shot.flowQuality
         self.tasteBalance = shot.tasteBalance
         self.flavorNotes = shot.flavorNotes
         self.nextTweak = shot.actionableNextTweak ?? ""
+        let start = sync?.target ?? shot.targetYield ?? shot.yield
+        let clamped = min(max(start.rounded(), Self.targetRange.lowerBound), Self.targetRange.upperBound)
+        self.nextTarget = clamped
+        self.initialTarget = clamped
         self.flavorSuggestions = ShotLoggingViewModel.makeFlavorSuggestions(from: shot.bean?.shotsNewestFirst ?? [shot])
     }
 
@@ -55,7 +70,11 @@ final class ShotTastingViewModel {
             || tasteBalance != shot.tasteBalance
             || flavorNotes != shot.flavorNotes
             || trimmedTweak != (shot.actionableNextTweak ?? "")
+            || nextTargetEdited
     }
+
+    /// The target applies to espresso pulled on the Strumento.
+    var offersTarget: Bool { method == .espresso }
 
     var canSave: Bool { tasteBalance != nil && hasChanges }
 
@@ -93,6 +112,7 @@ final class ShotTastingViewModel {
         shot.tasteBalance = tasteBalance
         shot.flavorNotes = flavorNotes
         shot.actionableNextTweak = trimmedTweak.isEmpty ? nil : trimmedTweak
+        if offersTarget && nextTargetEdited { sync?.setTarget(nextTarget) }
 
         do {
             try context.save()

@@ -531,6 +531,7 @@ final class ShotLoggingViewModel {
         let trimmedDripper = dripper.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let shot = editingShot {
+            if shot.dose != dose { shot.autoDoseMeasured = false }   // the user's dose now
             shot.dose = dose
             shot.yield = self.yield
             shot.totalTime = totalTime

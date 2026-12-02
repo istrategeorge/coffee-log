@@ -36,11 +36,17 @@ struct ShotTastingSheet: View {
             ScrollView {
                 VStack(spacing: 20) {
                     recipeSummary
+                    if let curve = model.shot.curve {
+                        ShotCurveChart(curve: curve, target: model.shot.targetYield)
+                    }
                     flowSection
                     balanceSection
                     insightsSection
                     flavorSection
                     tweakSection
+                    if model.offersTarget {
+                        targetSection
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -115,6 +121,11 @@ struct ShotTastingSheet: View {
                     .foregroundStyle(Palette.inkSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                if let measured = autoMeasuredLine(shot) {
+                    Text(measured)
+                        .font(.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                }
             }
             Spacer(minLength: 0)
             if shot.bean != nil {
@@ -221,6 +232,46 @@ struct ShotTastingSheet: View {
                 }
                 .scrollIndicators(.hidden)
             }
+        }
+        .padding(.bottom, 8)
+    }
+
+    /// What the Strumento measured itself, e.g. "Dose weighed · target 50 g".
+    private func autoMeasuredLine(_ shot: ShotLog) -> String? {
+        var parts: [String] = []
+        if shot.autoDoseMeasured { parts.append("Dose weighed") }
+        if let target = shot.targetYield {
+            parts.append("target \(target.formatted(.number.precision(.fractionLength(0...1)))) g")
+        }
+        guard !parts.isEmpty else { return nil }
+        var line = parts.joined(separator: " · ")
+        line.replaceSubrange(line.startIndex...line.startIndex, with: line.prefix(1).uppercased())
+        return line
+    }
+
+    private var targetSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Next Shot Target")
+                .padding(.horizontal, 4)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(model.nextTarget.formatted(.number.precision(.fractionLength(0)))) g")
+                        .font(.mono(.title3, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .contentTransition(.numericText(value: model.nextTarget))
+                    Text("The Strumento buzzes when the cup is about to reach it.")
+                        .font(.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Stepper("Target yield", value: $model.nextTarget,
+                        in: ShotTastingViewModel.targetRange, step: 1)
+                    .labelsHidden()
+            }
+            .padding(14)
+            .paperCard(cornerRadius: 14)
+            .animation(.snappy, value: model.nextTarget)
         }
         .padding(.bottom, 8)
     }
