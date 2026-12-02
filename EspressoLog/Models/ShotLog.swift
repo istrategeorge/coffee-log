@@ -49,6 +49,13 @@ final class ShotLog {
     /// Auto-logged without a usable scale reading: `yield` was copied from the previous shot.
     /// Cleared once the shot is edited.
     var autoYieldMissing: Bool = false
+    /// Auto-logged with the dose the Strumento saw weighed on the scale (otherwise copied from
+    /// the previous shot). Cleared when the dose is edited.
+    var autoDoseMeasured: Bool = false
+    /// Target yield (g) the Strumento alerted on during this shot; `nil` = none set.
+    var targetYield: Double?
+    /// Weight/flow curve from the scale, as sent by the device (see `ShotCurve`).
+    var curveData: Data?
 
     var bean: CoffeeBean?
     var equipment: EquipmentProfile?

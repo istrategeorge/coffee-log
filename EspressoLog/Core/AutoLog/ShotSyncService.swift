@@ -13,6 +13,10 @@ import UIKit
 /// the app to import. With the `bluetooth-central` background mode and state restoration, iOS may
 /// also relaunch the app in the background for this. (It won't after the user swipes it away in
 /// the app switcher; the next launch picks the queue up instead — shots wait on the device.)
+///
+/// Per batch: read the queue → fetch the curve of each new shot that has one → import → acknowledge
+/// (which lets the device delete the shots and their curves) → read again.
+/// The target yield set while tasting is written to the device whenever it connects.
 @MainActor
 @Observable
 final class ShotSyncService: NSObject {
@@ -21,6 +25,10 @@ final class ShotSyncService: NSObject {
     static let serviceUUID = CBUUID(string: "5F0E0001-8B4C-4E1A-9D2F-3C6A7B1E2D40")
     static let shotsUUID   = CBUUID(string: "5F0E0002-8B4C-4E1A-9D2F-3C6A7B1E2D40")
     static let ackUUID     = CBUUID(string: "5F0E0003-8B4C-4E1A-9D2F-3C6A7B1E2D40")
+    static let targetUUID  = CBUUID(string: "5F0E0004-8B4C-4E1A-9D2F-3C6A7B1E2D40")
+    static let curveUUID   = CBUUID(string: "5F0E0005-8B4C-4E1A-9D2F-3C6A7B1E2D40")
+    /// The device's curve read size; a shorter read is the last chunk.
+    static let curveChunk  = 480
 
     enum LinkState: Equatable { case off, searching, connecting, connected }
 
@@ -29,16 +37,32 @@ final class ShotSyncService: NSObject {
     private(set) var lastImportCount = 0
     /// Set when shots are waiting on the device but there is no active bag to attach them to.
     private(set) var needsActiveBean = false
+    /// Target yield (g) for the next espresso, set while tasting. The Strumento buzzes just before
+    /// the cup reaches it. `nil` = never set.
+    private(set) var target: Double? = UserDefaults.standard.object(forKey: ShotSyncService.targetKey) as? Double
 
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var peripheral: CBPeripheral?
     @ObservationIgnored private var shotsChar: CBCharacteristic?
     @ObservationIgnored private var ackChar: CBCharacteristic?
+    @ObservationIgnored private var targetChar: CBCharacteristic?
+    @ObservationIgnored private var curveChar: CBCharacteristic?
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var fetch: CurveFetch?
+
+    /// Curves being read for one batch of shots, one chunk at a time.
+    private struct CurveFetch {
+        var shots: [IncomingShot]
+        var queue: [UInt32]
+        var offset = 0
+        var buffer = Data()
+        var curves: [UInt32: Data] = [:]
+    }
 
     private static let restoreID = "com.example.EspressoLog.strumento"
     private static let knownDeviceKey = "strumento.peripheralID"
+    private static let targetKey = "strumento.targetYield"
     private static let logger = Logger(subsystem: "EspressoLog", category: "ShotSync")
 
     /// Call once at launch (also on background relaunches, so state restoration can hand back the link).
@@ -56,10 +80,25 @@ final class ShotSyncService: NSObject {
     func refresh() {
         guard let central, central.state == .poweredOn else { return }
         if let peripheral, peripheral.state == .connected, let shotsChar {
-            peripheral.readValue(for: shotsChar)
+            if fetch == nil { peripheral.readValue(for: shotsChar) }
         } else {
             connectIfNeeded()
         }
+    }
+
+    /// Next espresso's target yield. Saved here and sent to the display now if it's connected,
+    /// otherwise the next time it is.
+    func setTarget(_ grams: Double) {
+        let value = (grams * 10).rounded() / 10
+        target = value
+        UserDefaults.standard.set(value, forKey: Self.targetKey)
+        sendTarget()
+    }
+
+    private func sendTarget() {
+        guard let target, let peripheral, peripheral.state == .connected, let targetChar else { return }
+        let text = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), target)
+        peripheral.writeValue(Data(text.utf8), for: targetChar, type: .withResponse)
     }
 
     // MARK: Link management
@@ -90,9 +129,10 @@ final class ShotSyncService: NSObject {
         central?.connect(device)
     }
 
-    // MARK: Import + acknowledge
+    // MARK: Queue → curves → import → acknowledge
 
     private func handle(payload data: Data, from device: CBPeripheral) {
+        guard fetch == nil else { return }   // mid-batch; the read after the ack catches up
         guard let payload = try? JSONDecoder().decode(ShotQueuePayload.self, from: data) else {
             // A notification can be cut to the link MTU — fetch the full value instead.
             if let shotsChar { device.readValue(for: shotsChar) }
@@ -103,18 +143,61 @@ final class ShotSyncService: NSObject {
             return
         }
         beginBackgroundTask()
+        let wanted = curveChar == nil ? [] : payload.shots
+            .filter { $0.hasCurve && !((try? AutoShotImporter.isImported($0, in: context)) ?? true) }
+            .map(\.id)
+        if wanted.isEmpty {
+            importBatch(payload.shots, curves: [:], from: device)
+        } else {
+            fetch = CurveFetch(shots: payload.shots, queue: wanted)
+            requestCurveChunk(from: device)
+        }
+    }
+
+    private func requestCurveChunk(from device: CBPeripheral) {
+        guard let fetch, let id = fetch.queue.first, let curveChar else { return finishCurves(device) }
+        device.writeValue(Data("\(id):\(fetch.offset)".utf8), for: curveChar, type: .withResponse)
+    }
+
+    private func receivedCurveChunk(_ chunk: Data?, from device: CBPeripheral) {
+        guard var current = fetch, let id = current.queue.first else { return }
+        if let chunk {
+            current.buffer.append(chunk)
+            if chunk.count >= Self.curveChunk {
+                current.offset += chunk.count
+                fetch = current
+                return requestCurveChunk(from: device)
+            }
+            if !current.buffer.isEmpty { current.curves[id] = current.buffer }
+        }
+        // done with this shot (or it failed): next one
+        current.queue.removeFirst()
+        current.offset = 0
+        current.buffer = Data()
+        fetch = current
+        requestCurveChunk(from: device)
+    }
+
+    private func finishCurves(_ device: CBPeripheral) {
+        guard let done = fetch else { return }
+        fetch = nil
+        importBatch(done.shots, curves: done.curves, from: device)
+    }
+
+    private func importBatch(_ shots: [IncomingShot], curves: [UInt32: Data], from device: CBPeripheral) {
+        guard let context = container?.mainContext else { return endBackgroundTask() }
         do {
-            switch try AutoShotImporter.importShots(payload.shots, into: context) {
+            switch try AutoShotImporter.importShots(shots, curves: curves, into: context) {
             case .noActiveBean:
                 needsActiveBean = true
-                Self.logger.notice("\(payload.shots.count) shots waiting, but no active bag")
+                Self.logger.notice("\(shots.count) shots waiting, but no active bag")
                 endBackgroundTask()
             case let .imported(count, ackUpTo):
                 needsActiveBean = false
                 if count > 0 {
                     lastImportAt = .now
                     lastImportCount = count
-                    Self.logger.info("Imported \(count) auto-logged shots")
+                    Self.logger.info("Imported \(count) auto-logged shots (\(curves.count) curves)")
                 }
                 if let ackUpTo, let ackChar {
                     device.writeValue(Data(String(ackUpTo).utf8), for: ackChar, type: .withResponse)
@@ -193,6 +276,9 @@ extension ShotSyncService: @preconcurrency CBCentralManagerDelegate {
     ) {
         shotsChar = nil
         ackChar = nil
+        targetChar = nil
+        curveChar = nil
+        fetch = nil                  // nothing was acknowledged: the batch is read again later
         endBackgroundTask()
         connect(peripheral)          // pending: completes when the display is back
     }
@@ -203,7 +289,8 @@ extension ShotSyncService: @preconcurrency CBCentralManagerDelegate {
 extension ShotSyncService: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else { return }
-        peripheral.discoverCharacteristics([Self.shotsUUID, Self.ackUUID], for: service)
+        peripheral.discoverCharacteristics(
+            [Self.shotsUUID, Self.ackUUID, Self.targetUUID, Self.curveUUID], for: service)
     }
 
     func peripheral(
@@ -213,11 +300,14 @@ extension ShotSyncService: @preconcurrency CBPeripheralDelegate {
     ) {
         for characteristic in service.characteristics ?? [] {
             switch characteristic.uuid {
-            case Self.shotsUUID: shotsChar = characteristic
-            case Self.ackUUID:   ackChar = characteristic
+            case Self.shotsUUID:  shotsChar = characteristic
+            case Self.ackUUID:    ackChar = characteristic
+            case Self.targetUUID: targetChar = characteristic   // newer firmware only
+            case Self.curveUUID:  curveChar = characteristic    // newer firmware only
             default: break
             }
         }
+        sendTarget()
         guard let shotsChar else { return }
         peripheral.setNotifyValue(true, for: shotsChar)   // wakes us for each new shot
         peripheral.readValue(for: shotsChar)              // anything queued while we were away
@@ -228,8 +318,15 @@ extension ShotSyncService: @preconcurrency CBPeripheralDelegate {
         didUpdateValueFor characteristic: CBCharacteristic,
         error: Error?
     ) {
-        guard characteristic.uuid == Self.shotsUUID, error == nil, let data = characteristic.value else { return }
-        handle(payload: data, from: peripheral)
+        switch characteristic.uuid {
+        case Self.shotsUUID:
+            guard error == nil, let data = characteristic.value else { return }
+            handle(payload: data, from: peripheral)
+        case Self.curveUUID:
+            receivedCurveChunk(error == nil ? (characteristic.value ?? Data()) : nil, from: peripheral)
+        default:
+            break
+        }
     }
 
     func peripheral(
@@ -237,9 +334,18 @@ extension ShotSyncService: @preconcurrency CBPeripheralDelegate {
         didWriteValueFor characteristic: CBCharacteristic,
         error: Error?
     ) {
-        // Acknowledged: read again — more may be queued than fit in one read.
-        if characteristic.uuid == Self.ackUUID, let shotsChar {
-            peripheral.readValue(for: shotsChar)
+        switch characteristic.uuid {
+        case Self.ackUUID:
+            // Acknowledged: read again — more may be queued than fit in one read.
+            if let shotsChar { peripheral.readValue(for: shotsChar) }
+        case Self.curveUUID:
+            if error == nil, let curveChar {
+                peripheral.readValue(for: curveChar)
+            } else {
+                receivedCurveChunk(nil, from: peripheral)
+            }
+        default:
+            break
         }
     }
 }

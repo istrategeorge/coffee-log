@@ -9,14 +9,22 @@ import SwiftData
 /// - `t`: shot start, UTC seconds; `0` when the device clock wasn't set
 /// - `s`: shot time (s) from the machine; `y`: yield (g) from the scale, `-1` = no reading
 /// - `c`: coffee boiler target (°C) at the time
+/// - `d`: dose (g) weighed on the scale before the shot, `-1` = none (firmware with dose capture)
+/// - `g`: target yield (g) in force, `0` = none
+/// - `k`: samples in the shot's curve, read separately before acknowledging; `0` = none
 struct IncomingShot: Codable, Sendable, Equatable {
     var id: UInt32
     var t: UInt32
     var s: Double
     var y: Double
     var c: Double?
+    var d: Double?
+    var g: Double?
+    var k: Int?
 
     var hasYield: Bool { y > 0 }
+    var hasDose: Bool { (d ?? -1) > 0 }
+    var hasCurve: Bool { (k ?? 0) > 0 }
 
     /// Stable across re-reads and app reinstalls of the same queue.
     var key: String { "\(id)@\(t)" }
@@ -44,8 +52,10 @@ enum AutoShotImporter {
         case noActiveBean
     }
 
+    /// - Parameter curves: curve bytes per device shot id, fetched before importing.
     static func importShots(
         _ shots: [IncomingShot],
+        curves: [UInt32: Data] = [:],
         into context: ModelContext,
         now: Date = .now
     ) throws -> Outcome {
@@ -56,16 +66,14 @@ enum AutoShotImporter {
         var created = 0
         for incoming in shots.sorted(by: { $0.id < $1.id }) {
             let key = incoming.key
-            var existing = FetchDescriptor<ShotLog>(predicate: #Predicate { $0.autoShotKey == key })
-            existing.fetchLimit = 1
-            if try context.fetchCount(existing) > 0 { continue }       // already imported
+            if try isImported(incoming, in: context) { continue }
 
             let timestamp = incoming.startDate(fallback: now)
             let template = templateShot(for: bean, in: context)?.snapshot
             let shot = ShotLog(
                 timestamp: timestamp,
                 brewMethod: .espresso,
-                dose: template?.dose ?? 18.0,
+                dose: incoming.hasDose ? ((incoming.d ?? 0) * 10).rounded() / 10 : (template?.dose ?? 18.0),
                 yield: incoming.hasYield ? (incoming.y * 10).rounded() / 10 : (template?.yield ?? 36.0),
                 totalTime: (incoming.s * 10).rounded() / 10,
                 grindSetting: template?.grindSetting ?? 1.0,
@@ -81,6 +89,9 @@ enum AutoShotImporter {
             )
             shot.autoShotKey = key
             shot.autoYieldMissing = !incoming.hasYield
+            shot.autoDoseMeasured = incoming.hasDose
+            if let g = incoming.g, g > 0 { shot.targetYield = g }
+            shot.curveData = curves[incoming.id].flatMap { ShotCurve(data: $0) != nil ? $0 : nil }
             context.insert(shot)
             shot.bean = bean
             shot.equipment = equipment
@@ -88,6 +99,14 @@ enum AutoShotImporter {
         }
         try context.save()
         return .imported(count: created, ackUpTo: shots.map(\.id).max())
+    }
+
+    /// Already saved (de-duplication across re-reads of the device queue).
+    static func isImported(_ incoming: IncomingShot, in context: ModelContext) throws -> Bool {
+        let key = incoming.key
+        var existing = FetchDescriptor<ShotLog>(predicate: #Predicate { $0.autoShotKey == key })
+        existing.fetchLimit = 1
+        return try context.fetchCount(existing) > 0
     }
 
     // MARK: Lookups
