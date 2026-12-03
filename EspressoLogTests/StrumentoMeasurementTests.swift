@@ -148,6 +148,34 @@ struct StrumentoMeasurementTests {
         #expect(model.save(in: context))
     }
 
+    @Test("The first target is sent as shown; later ones only when moved")
+    func firstTargetIsSent() throws {
+        let (container, _) = try makeStore()
+        let context = container.mainContext
+        let shot = try #require(try context.fetch(FetchDescriptor<ShotLog>()).first)
+        shot.tasteBalance = .balancedSweet
+        let sent = SentTargets()
+
+        // Nothing sent yet: the suggestion (this shot's yield) goes on save, untouched.
+        let first = ShotTastingViewModel(shot: shot, savedTarget: nil, sendTarget: { sent.values.append($0) })
+        #expect(!first.hasChanges && first.sendsTarget && first.canSave)
+        #expect(first.save(in: context))
+        #expect(sent.values == [40])
+
+        // A target is already on the device: re-saving leaves it alone…
+        let again = ShotTastingViewModel(shot: shot, savedTarget: 45, sendTarget: { sent.values.append($0) })
+        #expect(again.nextTarget == 45 && !again.sendsTarget && !again.canSave)
+        again.flavorNotes.append("Lime")
+        #expect(again.save(in: context))
+        #expect(sent.values == [40])
+
+        // …until it's moved.
+        let moved = ShotTastingViewModel(shot: shot, savedTarget: 45, sendTarget: { sent.values.append($0) })
+        moved.nextTarget = 48
+        #expect(moved.save(in: context))
+        #expect(sent.values == [40, 48])
+    }
+
     // MARK: - Migration
 
     @Test("Frozen V3 copies hash like V4 except ShotLog, which gained dose/target/curve")
@@ -193,4 +221,10 @@ struct StrumentoMeasurementTests {
         #expect(shot.autoShotKey == "9@1764500000" && shot.autoYieldMissing)
         #expect(!shot.autoDoseMeasured && shot.targetYield == nil && shot.curveData == nil)
     }
+}
+
+/// Records the targets a tasting sends to the Strumento.
+@MainActor
+private final class SentTargets {
+    var values: [Double] = []
 }

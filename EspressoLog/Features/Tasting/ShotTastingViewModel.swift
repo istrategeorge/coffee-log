@@ -16,25 +16,39 @@ final class ShotTastingViewModel {
     var tasteBalance: TasteBalance?
     var flavorNotes: [String]
     var nextTweak: String
-    /// Next espresso's target yield (g), sent to the Strumento on save — but only once changed
-    /// here, so saving a tasting never moves a target set earlier.
+    /// Next espresso's target yield (g), sent to the Strumento on save. Once a target has been
+    /// sent, it only goes again when changed here, so saving a tasting never moves it.
     var nextTarget: Double
     private let initialTarget: Double
-    private let sync: ShotSyncService?
+    /// The target last sent to the Strumento; `nil` while none ever was.
+    private let savedTarget: Double?
+    private let sendTarget: (@MainActor (Double) -> Void)?
 
     var nextTargetEdited: Bool { nextTarget != initialTarget }
+
+    /// Saving sends the target when it was moved here, or when the Strumento has never been
+    /// given one: the suggestion shown (this shot's yield) would otherwise never reach it.
+    var sendsTarget: Bool {
+        offersTarget && sendTarget != nil && (nextTargetEdited || savedTarget == nil)
+    }
 
     static let targetRange: ClosedRange<Double> = 10...100
 
     /// - Parameter sync: where the target goes; `nil` in tests that don't need it.
-    init(shot: ShotLog, sync: ShotSyncService? = .shared) {
+    convenience init(shot: ShotLog, sync: ShotSyncService? = .shared) {
+        self.init(shot: shot, savedTarget: sync?.target,
+                  sendTarget: sync.map { $0.setTarget })
+    }
+
+    init(shot: ShotLog, savedTarget: Double?, sendTarget: (@MainActor (Double) -> Void)?) {
         self.shot = shot
-        self.sync = sync
+        self.savedTarget = savedTarget
+        self.sendTarget = sendTarget
         self.flowQuality = shot.flowQuality
         self.tasteBalance = shot.tasteBalance
         self.flavorNotes = shot.flavorNotes
         self.nextTweak = shot.actionableNextTweak ?? ""
-        let start = sync?.target ?? shot.targetYield ?? shot.yield
+        let start = savedTarget ?? shot.targetYield ?? shot.yield
         let clamped = min(max(start.rounded(), Self.targetRange.lowerBound), Self.targetRange.upperBound)
         self.nextTarget = clamped
         self.initialTarget = clamped
@@ -76,7 +90,7 @@ final class ShotTastingViewModel {
     /// The target applies to espresso pulled on the Strumento.
     var offersTarget: Bool { method == .espresso }
 
-    var canSave: Bool { tasteBalance != nil && hasChanges }
+    var canSave: Bool { tasteBalance != nil && (hasChanges || sendsTarget) }
 
     // MARK: Flavor & tweak
 
@@ -112,7 +126,7 @@ final class ShotTastingViewModel {
         shot.tasteBalance = tasteBalance
         shot.flavorNotes = flavorNotes
         shot.actionableNextTweak = trimmedTweak.isEmpty ? nil : trimmedTweak
-        if offersTarget && nextTargetEdited { sync?.setTarget(nextTarget) }
+        if sendsTarget { sendTarget?(nextTarget) }
 
         do {
             try context.save()

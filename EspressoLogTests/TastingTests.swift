@@ -30,7 +30,7 @@ struct TastingTests {
         let shot = makeShot(in: context)
         let recipe = (shot.dose, shot.yield, shot.totalTime, shot.grindSetting)
 
-        let model = ShotTastingViewModel(shot: shot)
+        let model = ShotTastingViewModel(shot: shot, sync: nil)
         #expect(!model.hasChanges)
         #expect(!model.canSave)
 
@@ -57,11 +57,11 @@ struct TastingTests {
         let context = container.mainContext
         let shot = makeShot(in: context)
 
-        let abandoned = ShotTastingViewModel(shot: shot)
+        let abandoned = ShotTastingViewModel(shot: shot, sync: nil)
         abandoned.tasteBalance = .overExtractedBitter
         #expect(shot.tasteBalance == .balancedSweet)
 
-        let model = ShotTastingViewModel(shot: shot)
+        let model = ShotTastingViewModel(shot: shot, sync: nil)
         model.nextTweak = "   "
         #expect(model.save(in: context))
         #expect(shot.actionableNextTweak == nil)
@@ -72,7 +72,7 @@ struct TastingTests {
         let container = try ModelContainerFactory.make(inMemory: true)
         let shot = makeShot(in: container.mainContext)
 
-        let model = ShotTastingViewModel(shot: shot)
+        let model = ShotTastingViewModel(shot: shot, sync: nil)
         #expect(model.suggestedTweaks.contains("Lock recipe"))
 
         model.tasteBalance = .underExtractedSour
