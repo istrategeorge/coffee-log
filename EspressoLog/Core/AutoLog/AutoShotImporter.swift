@@ -8,10 +8,12 @@ import SwiftData
 /// - `id`: device shot number, increasing, never reused
 /// - `t`: shot start, UTC seconds; `0` when the device clock wasn't set
 /// - `s`: shot time (s) from the machine; `y`: yield (g) from the scale, `-1` = no reading
-/// - `c`: coffee boiler target (°C) at the time
+/// - `c`: coffee boiler target (°C) at the time; `0` when the machine hadn't reported it
 /// - `d`: dose (g) weighed on the scale before the shot, `-1` = none (firmware with dose capture)
 /// - `g`: target yield (g) in force, `0` = none
 /// - `k`: samples in the shot's curve, read separately before acknowledging; `0` = none
+/// - `p`: pre-brew mode in force: `0` off, `1` pre-brewing, `2` pre-infusion, `-1` = unknown
+/// - `pi` / `po`: pre-brew seconds In / Out (the machine's names), sent when `p` is 1 or 2
 struct IncomingShot: Codable, Sendable, Equatable {
     var id: UInt32
     var t: UInt32
@@ -21,10 +23,31 @@ struct IncomingShot: Codable, Sendable, Equatable {
     var d: Double?
     var g: Double?
     var k: Int?
+    var p: Int?
+    var pi: Double?
+    var po: Double?
 
     var hasYield: Bool { y > 0 }
     var hasDose: Bool { (d ?? -1) > 0 }
     var hasCurve: Bool { (k ?? 0) > 0 }
+    /// The machine's pre-brew as (pulse, pause) seconds — its In and Out — or (0, 0) when off;
+    /// `nil` when the device didn't know it.
+    var preBrew: (pulse: Double, pause: Double)? {
+        func seconds(_ value: Double?) -> Double {
+            (min(max(value ?? 0, 0), 30) * 10).rounded() / 10
+        }
+        switch p {
+        case 0: return (0, 0)
+        case 1, 2: return (seconds(pi), seconds(po))
+        default: return nil
+        }
+    }
+
+    /// The machine's brew temperature setting, when the device knew it.
+    var brewTemperature: Double? {
+        guard let c, (80...100).contains(c) else { return nil }
+        return (c * 10).rounded() / 10
+    }
 
     /// Stable across re-reads and app reinstalls of the same queue.
     var key: String { "\(id)@\(t)" }
@@ -40,8 +63,8 @@ struct ShotQueuePayload: Codable, Sendable {
     var shots: [IncomingShot]
 }
 
-/// Turns device shots into `ShotLog`s: time and yield from the device, everything else copied from
-/// the previous espresso (same template the logging sheet would pre-fill). Tasting fields are left
+/// Turns device shots into `ShotLog`s: time, yield, brew temperature, pre-brew (and dose, when
+/// weighed) from the device, everything else copied from the previous espresso (same template the logging sheet would pre-fill). Tasting fields are left
 /// for the "taste after the cup" flow.
 @MainActor
 enum AutoShotImporter {
@@ -80,9 +103,9 @@ enum AutoShotImporter {
                 grinderZeroOffset: template?.grinderZeroOffset ?? equipment?.grinderZeroOffset ?? 0,
                 grinderRPM: template?.grinderRPM,
                 feedMethod: template?.feedMethod ?? .slowFeed,
-                brewTemperature: template?.brewTemperature ?? 93.0,
-                preBrewPulse: template?.preBrewPulse ?? 0,
-                preBrewPause: template?.preBrewPause ?? 0,
+                brewTemperature: incoming.brewTemperature ?? template?.brewTemperature ?? 93.0,
+                preBrewPulse: incoming.preBrew?.pulse ?? template?.preBrewPulse ?? 0,
+                preBrewPause: incoming.preBrew?.pause ?? template?.preBrewPause ?? 0,
                 flowQuality: template?.flowQuality ?? .smoothCone,
                 tasteBalance: template?.tasteBalance ?? .balancedSweet,
                 restDaysAtBrew: bean.restDays(on: timestamp)

@@ -48,7 +48,7 @@ struct AutoLogTests {
         #expect(payload.shots[0].startDate(fallback: fallback) == Date(timeIntervalSince1970: 1_764_500_000))
     }
 
-    @Test("Time and yield come from the device; everything else from the previous espresso")
+    @Test("Time, yield and temperature come from the device; everything else from the previous espresso")
     func importsWithTemplate() throws {
         let (container, bean, previous) = try makeStore()
         let context = container.mainContext
@@ -68,7 +68,8 @@ struct AutoLogTests {
         #expect(shot.equipment === previous.equipment)
         // copied from the previous espresso
         #expect(shot.dose == 18.5 && shot.grindSetting == 1.4 && shot.grinderZeroOffset == -1)
-        #expect(shot.grinderRPM == 1100 && shot.brewTemperature == 94)
+        #expect(shot.grinderRPM == 1100)
+        #expect(shot.brewTemperature == 93)              // the machine's setting, not the previous 94
         #expect(shot.preBrewPulse == 3 && shot.preBrewPause == 5)
         #expect(shot.tasteBalance == .underExtractedSour)
         // tasting notes belong to the cup they were written for
