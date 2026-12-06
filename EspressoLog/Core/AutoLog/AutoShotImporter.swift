@@ -8,7 +8,7 @@ import SwiftData
 /// - `id`: device shot number, increasing, never reused
 /// - `t`: shot start, UTC seconds; `0` when the device clock wasn't set
 /// - `s`: shot time (s) from the machine; `y`: yield (g) from the scale, `-1` = no reading
-/// - `c`: coffee boiler target (°C) at the time
+/// - `c`: coffee boiler target (°C) at the time; `0` when the machine hadn't reported it
 /// - `d`: dose (g) weighed on the scale before the shot, `-1` = none (firmware with dose capture)
 /// - `g`: target yield (g) in force, `0` = none
 /// - `k`: samples in the shot's curve, read separately before acknowledging; `0` = none
@@ -25,6 +25,11 @@ struct IncomingShot: Codable, Sendable, Equatable {
     var hasYield: Bool { y > 0 }
     var hasDose: Bool { (d ?? -1) > 0 }
     var hasCurve: Bool { (k ?? 0) > 0 }
+    /// The machine's brew temperature setting, when the device knew it.
+    var brewTemperature: Double? {
+        guard let c, (80...100).contains(c) else { return nil }
+        return (c * 10).rounded() / 10
+    }
 
     /// Stable across re-reads and app reinstalls of the same queue.
     var key: String { "\(id)@\(t)" }
@@ -40,8 +45,8 @@ struct ShotQueuePayload: Codable, Sendable {
     var shots: [IncomingShot]
 }
 
-/// Turns device shots into `ShotLog`s: time and yield from the device, everything else copied from
-/// the previous espresso (same template the logging sheet would pre-fill). Tasting fields are left
+/// Turns device shots into `ShotLog`s: time, yield, brew temperature (and dose, when weighed) from
+/// the device, everything else copied from the previous espresso (same template the logging sheet would pre-fill). Tasting fields are left
 /// for the "taste after the cup" flow.
 @MainActor
 enum AutoShotImporter {
@@ -80,7 +85,7 @@ enum AutoShotImporter {
                 grinderZeroOffset: template?.grinderZeroOffset ?? equipment?.grinderZeroOffset ?? 0,
                 grinderRPM: template?.grinderRPM,
                 feedMethod: template?.feedMethod ?? .slowFeed,
-                brewTemperature: template?.brewTemperature ?? 93.0,
+                brewTemperature: incoming.brewTemperature ?? template?.brewTemperature ?? 93.0,
                 preBrewPulse: template?.preBrewPulse ?? 0,
                 preBrewPause: template?.preBrewPause ?? 0,
                 flowQuality: template?.flowQuality ?? .smoothCone,

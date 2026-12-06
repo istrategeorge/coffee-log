@@ -96,6 +96,22 @@ struct StrumentoMeasurementTests {
         #expect(shot.curveData == nil)                // unparseable bytes are not kept
     }
 
+    @Test("Brew temperature comes from the machine when it was reported, else the previous shot")
+    func importsBrewTemperature() throws {
+        let (container, _) = try makeStore()
+        let context = container.mainContext
+        _ = try AutoShotImporter.importShots([
+            IncomingShot(id: 1, t: 1_764_500_000, s: 27, y: 40, c: 92.5),
+            IncomingShot(id: 2, t: 1_764_500_100, s: 27, y: 40, c: 0),      // not reported
+            IncomingShot(id: 3, t: 1_764_500_200, s: 27, y: 40, c: nil),    // older firmware
+        ], into: context)
+        let byKey = Dictionary(uniqueKeysWithValues: try autoShots(in: context).map { ($0.autoShotKey ?? "", $0) })
+        #expect(byKey["1@1764500000"]?.brewTemperature == 92.5)
+        // Unreported: copied from the latest espresso (the store's 94 °C one), as the logging sheet would.
+        #expect(byKey["2@1764500100"]?.brewTemperature == 94)
+        #expect(byKey["3@1764500200"]?.brewTemperature == 94)
+    }
+
     @Test("Editing the dose drops the 'weighed' mark; editing other fields keeps it")
     func editClearsMeasuredDose() throws {
         let (container, bean) = try makeStore()
