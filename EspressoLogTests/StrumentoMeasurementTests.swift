@@ -112,6 +112,29 @@ struct StrumentoMeasurementTests {
         #expect(byKey["3@1764500200"]?.brewTemperature == 94)
     }
 
+    @Test("Pre-brew comes from the machine: In/Out when on, zero when off, previous shot when unknown")
+    func importsPreBrew() throws {
+        let json = #"{"v":1,"pending":4,"shots":[{"id":1,"t":1764500000,"s":30,"y":40,"c":93,"p":1,"pi":2.5,"po":4},{"id":2,"t":1764500100,"s":30,"y":40,"c":93,"p":0},{"id":3,"t":1764500200,"s":30,"y":40,"c":93,"p":-1},{"id":4,"t":1764500300,"s":30,"y":40,"c":93}]}"#
+        let payload = try JSONDecoder().decode(ShotQueuePayload.self, from: Data(json.utf8))
+        let (container, _) = try makeStore()
+        let context = container.mainContext
+        let previous = try #require(try context.fetch(FetchDescriptor<ShotLog>()).first)
+        previous.preBrewPulse = 1.5
+        previous.preBrewPause = 3
+        _ = try AutoShotImporter.importShots(payload.shots, into: context)
+
+        let byKey = Dictionary(uniqueKeysWithValues: try autoShots(in: context).map { ($0.autoShotKey ?? "", $0) })
+        let on = try #require(byKey["1@1764500000"])
+        #expect(on.preBrewPulse == 2.5 && on.preBrewPause == 4)
+        let off = try #require(byKey["2@1764500100"])
+        #expect(off.preBrewPulse == 0 && off.preBrewPause == 0)
+        // Unknown (offline since boot) and older firmware: copied from the previous espresso.
+        for key in ["3@1764500200", "4@1764500300"] {
+            let shot = try #require(byKey[key])
+            #expect(shot.preBrewPulse == 1.5 && shot.preBrewPause == 3)
+        }
+    }
+
     @Test("Editing the dose drops the 'weighed' mark; editing other fields keeps it")
     func editClearsMeasuredDose() throws {
         let (container, bean) = try makeStore()
