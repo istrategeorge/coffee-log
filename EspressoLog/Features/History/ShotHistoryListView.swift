@@ -13,6 +13,7 @@ struct ShotHistoryListView: View {
     @State private var searchText: String = ""
     @State private var tastingShot: ShotLog?
     @State private var editingShot: ShotLog?
+    @State private var movingShot: ShotLog?
 
     init(bean: CoffeeBean? = nil) {
         _beanFilter = State(initialValue: bean)
@@ -98,6 +99,9 @@ struct ShotHistoryListView: View {
                         Button("Edit Recipe", systemImage: "slider.horizontal.3") {
                             editingShot = shot
                         }
+                        Button("Move to Another Bag…", systemImage: "arrow.left.arrow.right") {
+                            movingShot = shot
+                        }
                     }
                     Divider()
                     Button("Delete", systemImage: "trash", role: .destructive) {
@@ -134,6 +138,11 @@ struct ShotHistoryListView: View {
         .sheet(item: $editingShot) { shot in
             if let bean = shot.bean {
                 ShotLoggingSheetView(editing: shot, bean: bean)
+            }
+        }
+        .sheet(item: $movingShot) { shot in
+            if let bean = shot.bean {
+                MoveShotsSheet(shot: shot, from: bean)
             }
         }
         .navigationTitle(beanFilter?.name ?? "All Brews")

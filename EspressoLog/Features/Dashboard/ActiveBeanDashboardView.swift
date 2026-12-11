@@ -24,6 +24,7 @@ struct ActiveBeanDashboardView: View {
         case backup
         case tasting(ShotLog)
         case editShot(ShotLog)
+        case moveShot(ShotLog)
         case rateBean(CoffeeBean)
 
         var id: String {
@@ -37,6 +38,7 @@ struct ActiveBeanDashboardView: View {
             case .backup: "backup"
             case .tasting: "tasting"
             case .editShot: "editShot"
+            case .moveShot: "moveShot"
             case .rateBean: "rateBean"
             }
         }
@@ -134,6 +136,10 @@ struct ActiveBeanDashboardView: View {
                 case .editShot(let shot):
                     if let bean = shot.bean {
                         ShotLoggingSheetView(editing: shot, bean: bean)
+                    }
+                case .moveShot(let shot):
+                    if let bean = shot.bean {
+                        MoveShotsSheet(shot: shot, from: bean)
                     }
                 case .rateBean(let bean):
                     BeanRatingSheet(bean: bean)
@@ -348,6 +354,9 @@ struct ActiveBeanDashboardView: View {
                             }
                             Button("Edit Recipe", systemImage: "slider.horizontal.3") {
                                 activeSheet = .editShot(shot)
+                            }
+                            Button("Move to Another Bag…", systemImage: "arrow.left.arrow.right") {
+                                activeSheet = .moveShot(shot)
                             }
                         }
                     }
