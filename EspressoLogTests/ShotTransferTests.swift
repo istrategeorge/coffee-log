@@ -8,11 +8,16 @@ import SwiftData
 struct ShotTransferTests {
 
     private let day: TimeInterval = 86_400
+    /// Held for the whole test: once the container goes, its models are destroyed.
+    private let container: ModelContainer
+
+    init() throws {
+        container = try ModelContainerFactory.make(inMemory: true)
+    }
 
     /// An old bag with five 20 g pulls (the last three really from the new bag) and a new,
     /// untouched bag roasted later.
-    private func makeStore() throws -> (ModelContainer, old: CoffeeBean, new: CoffeeBean, shots: [ShotLog]) {
-        let container = try ModelContainerFactory.make(inMemory: true)
+    private func makeStore() throws -> (old: CoffeeBean, new: CoffeeBean, shots: [ShotLog]) {
         let context = container.mainContext
         let now = Date.now
         let old = CoffeeBean(name: "Kenya AA", roaster: "Meron", variety: "SL28", process: "Washed",
@@ -32,12 +37,12 @@ struct ShotTransferTests {
             shots.append(shot)
         }
         try context.save()
-        return (container, old, new, shots)
+        return (old, new, shots)
     }
 
     @Test("Moved brews count against the new bag and come back to the old one")
     func remainingFollows() throws {
-        let (container, old, new, shots) = try makeStore()
+        let (old, new, shots) = try makeStore()
         #expect(old.remainingGrams == 150 && new.remainingGrams == 250)
 
         ShotTransfer.move(Array(shots.suffix(3)), to: new)
@@ -52,7 +57,7 @@ struct ShotTransferTests {
 
     @Test("Rest days are recounted from the new bag's roast date")
     func restDaysRecounted() throws {
-        let (_, old, new, shots) = try makeStore()
+        let (old, new, shots) = try makeStore()
         let shot = try #require(shots.last)
         #expect(shot.restDaysAtBrew == old.restDays(on: shot.timestamp))
 
@@ -63,7 +68,7 @@ struct ShotTransferTests {
 
     @Test("Brews already on the bag are left alone")
     func sameBagIsNoOp() throws {
-        let (_, old, _, shots) = try makeStore()
+        let (old, _, shots) = try makeStore()
         let shot = try #require(shots.first)
         shot.restDaysAtBrew = 99
         ShotTransfer.move([shot], to: old)
@@ -72,7 +77,7 @@ struct ShotTransferTests {
 
     @Test("The preview matches what the move does, and finished bags stay at zero")
     func remainingPreview() throws {
-        let (_, old, new, shots) = try makeStore()
+        let (old, new, shots) = try makeStore()
         let moving = Array(shots.suffix(3))
         let grams = moving.reduce(0) { $0 + $1.dose }
         let oldAfter = old.remaining(adding: -grams)
