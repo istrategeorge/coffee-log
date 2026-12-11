@@ -12,14 +12,14 @@
       "bundleIdentifier": "com.example.EspressoLog",
       "developerName": "George Istrate",
       "subtitle": "Specialty Espresso & Pour Over Dial-In",
-      "version": "1.10.2",
-      "versionDate": "2026-12-06",
-      "versionDescription": "v1.10.2: Auto-logged shots now take their brew temperature and pre-brew (pump on / pause seconds, or none when it's off) from the machine instead of copying the previous shot. Whatever the machine hadn't reported is copied from the previous shot as before. Pre-brew needs the matching Strumento firmware.",
+      "version": "1.11",
+      "versionDate": "2026-12-11",
+      "versionDescription": "v1.11: Move brews to another bag. Long-press a brew in History (or on the dashboard) and choose \"Move to Another Bag…\" to fix brews logged on the wrong coffee, for example after opening a new bag without switching to it. Pick any other brews from the same bag to move with it. Both bags' remaining grams and shots update, and you see the before and after before you move. Each brew's rest day is recounted for its new bag.",
       "downloadURL": "https://github.com/istrategeorge/coffee-log/releases/latest/download/EspressoLog.ipa",
       "localizedDescription": "Minimalist, fast, tactile espresso and pour over logging app designed specifically for specialty coffee dial-in, flat-burr grinders (e.g., Timemore Sculptor 078s), and dual-boiler/profiling setups (e.g., La Marzocco Linea Micra).\n\nFeatures:\n• Select Espresso or Pour Over per dose (both deduct from your active bag's remaining weight)\n• Dedicated Pour Over tracking: Dripper, Water Weight, Drawdown Time, Bloom Water/Wait, Pour Pulses, Agitation, and Bed Diagnostics\n• Automatic pre-fill of all parameters from previous brew of that method\n• Positive-only grind setting (0.0 to 16.0) with integer 0-point offset field\n• Live rest day calculation (pauses calculation when frozen)\n• Full Flow/Bed Quality × Sensory Balance extraction insights engine",
       "iconURL": "https://raw.githubusercontent.com/istrategeorge/coffee-log/main/icon.png",
       "tintColor": "2443A6",
-      "size": 1362783,
+      "size": 1363258,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
@@ -28,12 +28,21 @@
       },
       "versions": [
         {
+          "version": "1.11",
+          "buildVersion": "14",
+          "date": "2026-12-11",
+          "localizedDescription": "v1.11: Move brews to another bag. Long-press a brew in History (or on the dashboard) and choose \"Move to Another Bag…\" to fix brews logged on the wrong coffee, for example after opening a new bag without switching to it. Pick any other brews from the same bag to move with it. Both bags' remaining grams and shots update, and you see the before and after before you move. Each brew's rest day is recounted for its new bag.",
+          "downloadURL": "https://github.com/istrategeorge/coffee-log/releases/latest/download/EspressoLog.ipa",
+          "size": 1363258,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "1.10.2",
           "buildVersion": "13",
           "date": "2026-12-06",
           "localizedDescription": "v1.10.2: Auto-logged shots now take their brew temperature and pre-brew (pump on / pause seconds, or none when it's off) from the machine instead of copying the previous shot. Whatever the machine hadn't reported is copied from the previous shot as before. Pre-brew needs the matching Strumento firmware.",
           "downloadURL": "https://github.com/istrategeorge/coffee-log/releases/latest/download/EspressoLog.ipa",
-          "size": 1362783,
+          "size": 1363258,
           "minOSVersion": "18.0"
         },
         {
