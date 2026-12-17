@@ -14,6 +14,7 @@ import SwiftData
 /// - `k`: samples in the shot's curve, read separately before acknowledging; `0` = none
 /// - `p`: pre-brew mode in force: `0` off, `1` pre-brewing, `2` pre-infusion, `-1` = unknown
 /// - `pi` / `po`: pre-brew seconds In / Out (the machine's names), sent when `p` is 1 or 2
+/// - `gs`: grind setting picked on the display for this shot; absent = not picked
 struct IncomingShot: Codable, Sendable, Equatable {
     var id: UInt32
     var t: UInt32
@@ -26,6 +27,7 @@ struct IncomingShot: Codable, Sendable, Equatable {
     var p: Int?
     var pi: Double?
     var po: Double?
+    var gs: Double?
 
     var hasYield: Bool { y > 0 }
     var hasDose: Bool { (d ?? -1) > 0 }
@@ -41,6 +43,12 @@ struct IncomingShot: Codable, Sendable, Equatable {
         case 1, 2: return (seconds(pi), seconds(po))
         default: return nil
         }
+    }
+
+    /// The grind picked on the display for this shot, when one was.
+    var pickedGrind: Double? {
+        guard let gs, (0...16).contains(gs) else { return nil }
+        return (gs * 10).rounded() / 10
     }
 
     /// The machine's brew temperature setting, when the device knew it.
@@ -63,8 +71,9 @@ struct ShotQueuePayload: Codable, Sendable {
     var shots: [IncomingShot]
 }
 
-/// Turns device shots into `ShotLog`s: time, yield, brew temperature, pre-brew (and dose, when
-/// weighed) from the device, everything else copied from the previous espresso (same template the logging sheet would pre-fill). Tasting fields are left
+/// Turns device shots into `ShotLog`s: time, yield, brew temperature, pre-brew (and dose and grind,
+/// when weighed / picked on the display) from the device, everything else copied from the previous
+/// espresso (same template the logging sheet would pre-fill). Tasting fields are left
 /// for the "taste after the cup" flow.
 @MainActor
 enum AutoShotImporter {
@@ -99,7 +108,7 @@ enum AutoShotImporter {
                 dose: incoming.hasDose ? ((incoming.d ?? 0) * 10).rounded() / 10 : (template?.dose ?? 18.0),
                 yield: incoming.hasYield ? (incoming.y * 10).rounded() / 10 : (template?.yield ?? 36.0),
                 totalTime: (incoming.s * 10).rounded() / 10,
-                grindSetting: template?.grindSetting ?? 1.0,
+                grindSetting: incoming.pickedGrind ?? template?.grindSetting ?? 1.0,
                 grinderZeroOffset: template?.grinderZeroOffset ?? equipment?.grinderZeroOffset ?? 0,
                 grinderRPM: template?.grinderRPM,
                 feedMethod: template?.feedMethod ?? .slowFeed,
@@ -122,6 +131,13 @@ enum AutoShotImporter {
         }
         try context.save()
         return .imported(count: created, ackUpTo: shots.map(\.id).max())
+    }
+
+    /// The grind the next auto-logged shot would copy: what the display offers its picks around.
+    static func nextGrindBase(in context: ModelContext) -> Double? {
+        guard let bean = activeBean(in: context),
+              let template = templateShot(for: bean, in: context) else { return nil }
+        return template.grindSetting
     }
 
     /// Already saved (de-duplication across re-reads of the device queue).
