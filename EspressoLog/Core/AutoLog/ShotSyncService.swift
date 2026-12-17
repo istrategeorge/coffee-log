@@ -16,7 +16,8 @@ import UIKit
 ///
 /// Per batch: read the queue → fetch the curve of each new shot that has one → import → acknowledge
 /// (which lets the device delete the shots and their curves) → read again.
-/// The target yield set while tasting is written to the device whenever it connects.
+/// The target yield set while tasting is written to the device whenever it connects. So is the grind
+/// the next shot would copy (and again after every save), which the display offers quick picks around.
 @MainActor
 @Observable
 final class ShotSyncService: NSObject {
@@ -27,6 +28,7 @@ final class ShotSyncService: NSObject {
     static let ackUUID     = CBUUID(string: "5F0E0003-8B4C-4E1A-9D2F-3C6A7B1E2D40")
     static let targetUUID  = CBUUID(string: "5F0E0004-8B4C-4E1A-9D2F-3C6A7B1E2D40")
     static let curveUUID   = CBUUID(string: "5F0E0005-8B4C-4E1A-9D2F-3C6A7B1E2D40")
+    static let grindUUID   = CBUUID(string: "5F0E0006-8B4C-4E1A-9D2F-3C6A7B1E2D40")
     /// The device's curve read size; a shorter read is the last chunk.
     static let curveChunk  = 480
 
@@ -47,6 +49,10 @@ final class ShotSyncService: NSObject {
     @ObservationIgnored private var ackChar: CBCharacteristic?
     @ObservationIgnored private var targetChar: CBCharacteristic?
     @ObservationIgnored private var curveChar: CBCharacteristic?
+    @ObservationIgnored private var grindChar: CBCharacteristic?
+    /// Last grind base written on this connection, so saves that don't change it send nothing.
+    @ObservationIgnored private var sentGrind: Double?
+    @ObservationIgnored private var saveObserver: NSObjectProtocol?
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var fetch: CurveFetch?
@@ -69,6 +75,13 @@ final class ShotSyncService: NSObject {
     func start(container: ModelContainer) {
         guard central == nil else { return }
         self.container = container
+        // Any save can change the grind the next shot would copy (a new shot, an edit, another
+        // active bag, brews moved): keep the display's quick picks centred on it.
+        saveObserver = NotificationCenter.default.addObserver(
+            forName: ModelContext.didSave, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sendGrindBase() }
+        }
         central = CBCentralManager(
             delegate: self,
             queue: .main,
@@ -99,6 +112,17 @@ final class ShotSyncService: NSObject {
         guard let target, let peripheral, peripheral.state == .connected, let targetChar else { return }
         let text = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), target)
         peripheral.writeValue(Data(text.utf8), for: targetChar, type: .withResponse)
+    }
+
+    private func sendGrindBase() {
+        guard let peripheral, peripheral.state == .connected, let grindChar,
+              let context = container?.mainContext,
+              let grind = AutoShotImporter.nextGrindBase(in: context) else { return }
+        let value = (grind * 10).rounded() / 10
+        guard value != sentGrind else { return }
+        sentGrind = value
+        let text = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), value)
+        peripheral.writeValue(Data(text.utf8), for: grindChar, type: .withResponse)
     }
 
     // MARK: Link management
@@ -278,6 +302,8 @@ extension ShotSyncService: @preconcurrency CBCentralManagerDelegate {
         ackChar = nil
         targetChar = nil
         curveChar = nil
+        grindChar = nil
+        sentGrind = nil
         fetch = nil                  // nothing was acknowledged: the batch is read again later
         endBackgroundTask()
         connect(peripheral)          // pending: completes when the display is back
@@ -290,7 +316,7 @@ extension ShotSyncService: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else { return }
         peripheral.discoverCharacteristics(
-            [Self.shotsUUID, Self.ackUUID, Self.targetUUID, Self.curveUUID], for: service)
+            [Self.shotsUUID, Self.ackUUID, Self.targetUUID, Self.curveUUID, Self.grindUUID], for: service)
     }
 
     func peripheral(
@@ -304,10 +330,12 @@ extension ShotSyncService: @preconcurrency CBPeripheralDelegate {
             case Self.ackUUID:    ackChar = characteristic
             case Self.targetUUID: targetChar = characteristic   // newer firmware only
             case Self.curveUUID:  curveChar = characteristic    // newer firmware only
+            case Self.grindUUID:  grindChar = characteristic    // newer firmware only
             default: break
             }
         }
         sendTarget()
+        sendGrindBase()
         guard let shotsChar else { return }
         peripheral.setNotifyValue(true, for: shotsChar)   // wakes us for each new shot
         peripheral.readValue(for: shotsChar)              // anything queued while we were away

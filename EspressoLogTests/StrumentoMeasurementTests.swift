@@ -135,6 +135,21 @@ struct StrumentoMeasurementTests {
         }
     }
 
+    @Test("A grind picked on the display is used; otherwise the previous shot's")
+    func importsPickedGrind() throws {
+        let json = #"{"v":1,"pending":2,"shots":[{"id":1,"t":1764500000,"s":30,"y":40,"c":93,"gs":1.24},{"id":2,"t":1764500100,"s":30,"y":40,"c":93}]}"#
+        let payload = try JSONDecoder().decode(ShotQueuePayload.self, from: Data(json.utf8))
+        let (container, _) = try makeStore()
+        let context = container.mainContext
+        #expect(AutoShotImporter.nextGrindBase(in: context) == 1.4)   // the store's previous shot
+
+        _ = try AutoShotImporter.importShots(payload.shots, into: context)
+        let byKey = Dictionary(uniqueKeysWithValues: try autoShots(in: context).map { ($0.autoShotKey ?? "", $0) })
+        #expect(byKey["1@1764500000"]?.grindSetting == 1.2)
+        #expect(byKey["2@1764500100"]?.grindSetting == 1.4)
+        #expect(IncomingShot(id: 3, t: 0, s: 30, y: 40, gs: 40).pickedGrind == nil)   // out of range
+    }
+
     @Test("Editing the dose drops the 'weighed' mark; editing other fields keeps it")
     func editClearsMeasuredDose() throws {
         let (container, bean) = try makeStore()
