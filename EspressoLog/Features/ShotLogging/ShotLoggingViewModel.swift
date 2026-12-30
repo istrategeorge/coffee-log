@@ -295,6 +295,12 @@ final class ShotLoggingViewModel {
             flowQuality = .smoothCone
             tasteBalance = nil
         }
+
+        // Feed is a habit rather than part of this coffee's recipe: keep the last one used on any bag.
+        if let lastFeed = bean.modelContext?.lastFeedMethod(for: method) {
+            feedMethod = lastFeed
+            baselineFeed = lastFeed
+        }
     }
 
     // MARK: Derived

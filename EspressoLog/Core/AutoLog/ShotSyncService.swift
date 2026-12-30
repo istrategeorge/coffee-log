@@ -17,7 +17,8 @@ import UIKit
 /// Per batch: read the queue → fetch the curve of each new shot that has one → import → acknowledge
 /// (which lets the device delete the shots and their curves) → read again.
 /// The target yield set while tasting is written to the device whenever it connects. So is the grind
-/// the next shot would copy (and again after every save), which the display offers quick picks around.
+/// the next shot would copy (and again after every save), which the display offers quick picks around,
+/// and the open bags. A bag picked on the display becomes the active bag here.
 @MainActor
 @Observable
 final class ShotSyncService: NSObject {
@@ -29,6 +30,7 @@ final class ShotSyncService: NSObject {
     static let targetUUID  = CBUUID(string: "5F0E0004-8B4C-4E1A-9D2F-3C6A7B1E2D40")
     static let curveUUID   = CBUUID(string: "5F0E0005-8B4C-4E1A-9D2F-3C6A7B1E2D40")
     static let grindUUID   = CBUUID(string: "5F0E0006-8B4C-4E1A-9D2F-3C6A7B1E2D40")
+    static let bagsUUID    = CBUUID(string: "5F0E0007-8B4C-4E1A-9D2F-3C6A7B1E2D40")
     /// The device's curve read size; a shorter read is the last chunk.
     static let curveChunk  = 480
 
@@ -50,8 +52,15 @@ final class ShotSyncService: NSObject {
     @ObservationIgnored private var targetChar: CBCharacteristic?
     @ObservationIgnored private var curveChar: CBCharacteristic?
     @ObservationIgnored private var grindChar: CBCharacteristic?
+    @ObservationIgnored private var bagsChar: CBCharacteristic?
     /// Last grind base written on this connection, so saves that don't change it send nothing.
     @ObservationIgnored private var sentGrind: Double?
+    /// Likewise for the open bags.
+    @ObservationIgnored private var sentBags: String?
+    /// Bag picked on the display, waiting for the shots queued before the pick to be imported:
+    /// those belong to the bag that is still active.
+    @ObservationIgnored private var pickedBag: UInt32?
+    @ObservationIgnored private var queueDrained = false
     @ObservationIgnored private var saveObserver: NSObjectProtocol?
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -80,7 +89,10 @@ final class ShotSyncService: NSObject {
         saveObserver = NotificationCenter.default.addObserver(
             forName: ModelContext.didSave, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sendGrindBase() }
+            MainActor.assumeIsolated {
+                self?.sendBags()
+                self?.sendGrindBase()
+            }
         }
         central = CBCentralManager(
             delegate: self,
@@ -125,6 +137,33 @@ final class ShotSyncService: NSObject {
         peripheral.writeValue(Data(text.utf8), for: grindChar, type: .withResponse)
     }
 
+    private func sendBags() {
+        guard let peripheral, peripheral.state == .connected, let bagsChar,
+              let context = container?.mainContext else { return }
+        let text = DisplayBags.payload(in: context)
+        guard text != sentBags else { return }
+        sentBags = text
+        peripheral.writeValue(Data(text.utf8), for: bagsChar, type: .withResponse)
+    }
+
+    /// Makes the bag picked on the display active, then sends the bags back: that confirms the pick.
+    /// Returns whether there was one.
+    @discardableResult
+    private func applyPickedBag() -> Bool {
+        guard let key = pickedBag, let context = container?.mainContext else { return false }
+        pickedBag = nil
+        sentBags = nil               // send both again even if unchanged
+        sentGrind = nil
+        do {
+            try DisplayBags.activate(key: key, in: context)
+        } catch {
+            Self.logger.error("Switching bag failed: \(error.localizedDescription, privacy: .public)")
+        }
+        sendBags()
+        sendGrindBase()
+        return true
+    }
+
     // MARK: Link management
 
     private func connectIfNeeded() {
@@ -162,7 +201,9 @@ final class ShotSyncService: NSObject {
             if let shotsChar { device.readValue(for: shotsChar) }
             return
         }
+        queueDrained = payload.shots.isEmpty
         guard !payload.shots.isEmpty, let context = container?.mainContext else {
+            applyPickedBag()
             endBackgroundTask()
             return
         }
@@ -213,6 +254,10 @@ final class ShotSyncService: NSObject {
         do {
             switch try AutoShotImporter.importShots(shots, curves: curves, into: context) {
             case .noActiveBean:
+                if applyPickedBag(), let shotsChar, AutoShotImporter.activeBean(in: context) != nil {
+                    device.readValue(for: shotsChar)     // the pick gave us an active bag: try again
+                    return
+                }
                 needsActiveBean = true
                 Self.logger.notice("\(shots.count) shots waiting, but no active bag")
                 endBackgroundTask()
@@ -303,7 +348,11 @@ extension ShotSyncService: @preconcurrency CBCentralManagerDelegate {
         targetChar = nil
         curveChar = nil
         grindChar = nil
+        bagsChar = nil
         sentGrind = nil
+        sentBags = nil
+        pickedBag = nil              // still on the device: read again on the next connect
+        queueDrained = false
         fetch = nil                  // nothing was acknowledged: the batch is read again later
         endBackgroundTask()
         connect(peripheral)          // pending: completes when the display is back
@@ -316,7 +365,8 @@ extension ShotSyncService: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else { return }
         peripheral.discoverCharacteristics(
-            [Self.shotsUUID, Self.ackUUID, Self.targetUUID, Self.curveUUID, Self.grindUUID], for: service)
+            [Self.shotsUUID, Self.ackUUID, Self.targetUUID, Self.curveUUID, Self.grindUUID, Self.bagsUUID],
+            for: service)
     }
 
     func peripheral(
@@ -331,11 +381,17 @@ extension ShotSyncService: @preconcurrency CBPeripheralDelegate {
             case Self.targetUUID: targetChar = characteristic   // newer firmware only
             case Self.curveUUID:  curveChar = characteristic    // newer firmware only
             case Self.grindUUID:  grindChar = characteristic    // newer firmware only
+            case Self.bagsUUID:   bagsChar = characteristic     // newer firmware only
             default: break
             }
         }
         sendTarget()
+        sendBags()
         sendGrindBase()
+        if let bagsChar {
+            peripheral.setNotifyValue(true, for: bagsChar)    // a bag picked on the display
+            peripheral.readValue(for: bagsChar)               // … or while we were away
+        }
         guard let shotsChar else { return }
         peripheral.setNotifyValue(true, for: shotsChar)   // wakes us for each new shot
         peripheral.readValue(for: shotsChar)              // anything queued while we were away
@@ -350,6 +406,11 @@ extension ShotSyncService: @preconcurrency CBPeripheralDelegate {
         case Self.shotsUUID:
             guard error == nil, let data = characteristic.value else { return }
             handle(payload: data, from: peripheral)
+        case Self.bagsUUID:
+            guard error == nil, let data = characteristic.value,
+                  let key = UInt32(String(decoding: data, as: UTF8.self)), key != 0 else { return }
+            pickedBag = key
+            if queueDrained { applyPickedBag() }
         case Self.curveUUID:
             receivedCurveChunk(error == nil ? (characteristic.value ?? Data()) : nil, from: peripheral)
         default:
