@@ -15,6 +15,8 @@ import SwiftData
 /// - `p`: pre-brew mode in force: `0` off, `1` pre-brewing, `2` pre-infusion, `-1` = unknown
 /// - `pi` / `po`: pre-brew seconds In / Out (the machine's names), sent when `p` is 1 or 2
 /// - `gs`: grind setting picked on the display for this shot; absent = not picked
+/// - `b`: bag picked on the display (`CoffeeBean.displayKey`) that wasn't active in the app yet when
+///   the shot was pulled; absent = the active bag
 struct IncomingShot: Codable, Sendable, Equatable {
     var id: UInt32
     var t: UInt32
@@ -28,6 +30,7 @@ struct IncomingShot: Codable, Sendable, Equatable {
     var pi: Double?
     var po: Double?
     var gs: Double?
+    var b: UInt32?
 
     var hasYield: Bool { y > 0 }
     var hasDose: Bool { (d ?? -1) > 0 }
@@ -72,8 +75,9 @@ struct ShotQueuePayload: Codable, Sendable {
 }
 
 /// Turns device shots into `ShotLog`s: time, yield, brew temperature, pre-brew (and dose and grind,
-/// when weighed / picked on the display) from the device, everything else copied from the previous
-/// espresso (same template the logging sheet would pre-fill). Tasting fields are left
+/// when weighed / picked on the display) from the device, everything else copied from the bag's previous
+/// espresso (same template the logging sheet would pre-fill), except the feed: that is a habit, not part
+/// of a coffee's recipe, so it follows the last espresso of any bag. Tasting fields are left
 /// for the "taste after the cup" flow.
 @MainActor
 enum AutoShotImporter {
@@ -92,11 +96,19 @@ enum AutoShotImporter {
         now: Date = .now
     ) throws -> Outcome {
         guard !shots.isEmpty else { return .imported(count: 0, ackUpTo: nil) }
-        guard let bean = activeBean(in: context) else { return .noActiveBean }
+        let active = activeBean(in: context)
+        let bags = shots.map { shot in shot.b.flatMap { DisplayBags.bag(withKey: $0, in: context) } ?? active }
         let equipment = activeEquipment(in: context)
+        // Before the loop: each new shot copies it, so it stays the last one used.
+        let lastFeed = context.lastFeedMethod(for: .espresso)
 
         var created = 0
-        for incoming in shots.sorted(by: { $0.id < $1.id }) {
+        for (incoming, bag) in zip(shots, bags).sorted(by: { $0.0.id < $1.0.id }) {
+            // Shots before this one are saved but not acknowledged; the next read skips them.
+            guard let bean = bag else {
+                try context.save()
+                return .noActiveBean
+            }
             let key = incoming.key
             if try isImported(incoming, in: context) { continue }
 
@@ -111,7 +123,7 @@ enum AutoShotImporter {
                 grindSetting: incoming.pickedGrind ?? template?.grindSetting ?? 1.0,
                 grinderZeroOffset: template?.grinderZeroOffset ?? equipment?.grinderZeroOffset ?? 0,
                 grinderRPM: template?.grinderRPM,
-                feedMethod: template?.feedMethod ?? .slowFeed,
+                feedMethod: lastFeed ?? .slowFeed,
                 brewTemperature: incoming.brewTemperature ?? template?.brewTemperature ?? 93.0,
                 preBrewPulse: incoming.preBrew?.pulse ?? template?.preBrewPulse ?? 0,
                 preBrewPause: incoming.preBrew?.pause ?? template?.preBrewPause ?? 0,

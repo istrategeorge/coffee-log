@@ -320,6 +320,17 @@ enum ModelContainerFactory {
 }
 
 extension ModelContext {
+    /// How the beans were fed for the latest brew of `method`, whichever bag it came from.
+    func lastFeedMethod(for method: BrewMethod) -> FeedMethod? {
+        let raw = method.rawValue
+        var latest = FetchDescriptor<ShotLog>(
+            predicate: #Predicate { $0.brewMethodRaw == raw },
+            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
+        )
+        latest.fetchLimit = 1
+        return (try? fetch(latest))?.first?.feedMethod
+    }
+
     /// Makes `bean` the single active bean.
     func activate(_ bean: CoffeeBean) {
         let all = (try? fetch(FetchDescriptor<CoffeeBean>())) ?? []
