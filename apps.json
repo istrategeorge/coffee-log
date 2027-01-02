@@ -19,7 +19,7 @@
       "localizedDescription": "Minimalist, fast, tactile espresso and pour over logging app designed specifically for specialty coffee dial-in, flat-burr grinders (e.g., Timemore Sculptor 078s), and dual-boiler/profiling setups (e.g., La Marzocco Linea Micra).\n\nFeatures:\n• Select Espresso or Pour Over per dose (both deduct from your active bag's remaining weight)\n• Dedicated Pour Over tracking: Dripper, Water Weight, Drawdown Time, Bloom Water/Wait, Pour Pulses, Agitation, and Bed Diagnostics\n• Automatic pre-fill of all parameters from previous brew of that method\n• Positive-only grind setting (0.0 to 16.0) with integer 0-point offset field\n• Live rest day calculation (pauses calculation when frozen)\n• Full Flow/Bed Quality × Sensory Balance extraction insights engine",
       "iconURL": "https://raw.githubusercontent.com/istrategeorge/coffee-log/main/icon.png",
       "tintColor": "2443A6",
-      "size": 1429063,
+      "size": 1448188,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
@@ -33,7 +33,7 @@
           "date": "2026-12-30",
           "localizedDescription": "v1.13: Switch coffee on the Strumento. With more than one bag open, the grind pop-up shows the coffee's name; tap it to pick another open bag, which also becomes the active bag in Dial-In. New shots now keep the feed (slow or fast) of your last shot, whichever bag it came from. Needs the matching Strumento firmware.",
           "downloadURL": "https://github.com/istrategeorge/coffee-log/releases/latest/download/EspressoLog.ipa",
-          "size": 1429063,
+          "size": 1448188,
           "minOSVersion": "18.0"
         },
         {
